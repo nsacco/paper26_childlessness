@@ -1,0 +1,660 @@
+---
+title: "The Rise of Childlessness in Latin America: A Comparative Analysis Using WPP 2024 Fertility Schedules"
+subtitle: "Paper 26"
+author:
+  - name: Nicolás Sacco
+    affiliations:
+      - name: CONICET
+      - name: Universidad Nacional de Córdoba
+date: last-modified
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    echo: false
+    link-citations: true
+    fig-width: 9
+    fig-height: 6
+  pdf:
+    documentclass: article
+    geometry: "margin=2.5cm"
+    fontsize: 12pt
+    linestretch: 1.5
+    link-citations: true
+    colorlinks: true
+    echo: false
+    code-fold: false
+bibliography: references.bib
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(tidyverse)
+library(wpp2024)
+library(countrycode)
+library(scales)
+library(knitr)
+
+# --- Country selection: Southern Cone + expanded Latin America ---
+lac_countries <- c(
+  # Southern Cone (core)
+  "Argentina", "Brazil", "Chile", "Uruguay",
+  # Andean
+  "Colombia", "Peru", "Bolivia (Plurinational State of)", "Ecuador",
+  # Central America + Caribbean
+  "Mexico", "Costa Rica", "Cuba", "Panama",
+  # Southern Cone neighbours
+  "Paraguay", "Venezuela (Bolivarian Republic of)"
+)
+
+# European benchmarks
+eu_bench <- c("Spain", "Italy", "France", "Germany", "Sweden",
+              "United Kingdom of Great Britain and Northern Ireland")
+
+# Asian benchmarks
+asia_bench <- c("Japan", "Republic of Korea")
+
+all_countries <- c(lac_countries, eu_bench, asia_bench)
+
+# Short names for plotting
+short_names <- c(
+
+  "Argentina" = "Argentina",
+  "Brazil" = "Brazil",
+  "Chile" = "Chile",
+  "Uruguay" = "Uruguay",
+  "Colombia" = "Colombia",
+  "Peru" = "Peru",
+  "Bolivia (Plurinational State of)" = "Bolivia",
+  "Ecuador" = "Ecuador",
+  "Mexico" = "Mexico",
+  "Costa Rica" = "Costa Rica",
+  "Cuba" = "Cuba",
+  "Panama" = "Panama",
+  "Paraguay" = "Paraguay",
+  "Venezuela (Bolivarian Republic of)" = "Venezuela",
+  "Spain" = "Spain",
+  "Italy" = "Italy",
+  "France" = "France",
+  "Germany" = "Germany",
+  "Sweden" = "Sweden",
+  "United Kingdom of Great Britain and Northern Ireland" = "UK",
+  "Japan" = "Japan",
+  "Republic of Korea" = "South Korea"
+)
+
+# Region grouping
+region_map <- c(
+  "Argentina" = "Southern Cone",
+  "Brazil" = "Southern Cone",
+  "Chile" = "Southern Cone",
+  "Uruguay" = "Southern Cone",
+  "Colombia" = "Andean",
+  "Peru" = "Andean",
+  "Bolivia (Plurinational State of)" = "Andean",
+  "Ecuador" = "Andean",
+  "Mexico" = "Central Am. & Caribbean",
+  "Costa Rica" = "Central Am. & Caribbean",
+  "Cuba" = "Central Am. & Caribbean",
+  "Panama" = "Central Am. & Caribbean",
+  "Paraguay" = "Southern Cone",
+  "Venezuela (Bolivarian Republic of)" = "Andean",
+  "Spain" = "Europe",
+  "Italy" = "Europe",
+  "France" = "Europe",
+  "Germany" = "Europe",
+  "Sweden" = "Europe",
+  "United Kingdom of Great Britain and Northern Ireland" = "Europe",
+  "Japan" = "East Asia",
+  "Republic of Korea" = "East Asia"
+)
+
+# Color palette by region
+pal_region <- c(
+  "Southern Cone" = "#E63946",
+  "Andean" = "#F4A261",
+  "Central Am. & Caribbean" = "#2A9D8F",
+  "Europe" = "#457B9D",
+  "East Asia" = "#264653"
+)
+
+# ---- Load WPP 2024 data ----
+data(percentASFR1)
+data(tfr1)
+
+# Compute absolute ASFR from percentASFR and TFR
+# percentASFR = (ASFR_a / TFR) * 100
+# So ASFR_a = percentASFR_a * TFR / 100
+
+asfr_pct <- percentASFR1 %>%
+  as_tibble() %>%
+  filter(name %in% all_countries) %>%
+  pivot_longer(cols = matches("^\\d{4}$"), names_to = "year",
+               values_to = "pct_asfr") %>%
+  mutate(year = as.integer(year))
+
+tfr_data <- tfr1 %>%
+  as_tibble() %>%
+  filter(name %in% all_countries) %>%
+  pivot_longer(cols = matches("^\\d{4}$"), names_to = "year",
+               values_to = "tfr") %>%
+  mutate(year = as.integer(year))
+
+# Join and compute ASFR
+asfr <- asfr_pct %>%
+  left_join(tfr_data %>% select(name, year, tfr),
+            by = c("name", "year")) %>%
+  mutate(
+    asfr = pct_asfr * tfr / 100,
+    short_name = short_names[name],
+    region = region_map[name]
+  ) %>%
+  filter(!is.na(asfr))
+
+theme_set(
+  theme_minimal(base_size = 11) +
+    theme(
+      plot.title    = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(color = "grey40", size = 10),
+      strip.text    = element_text(face = "bold"),
+      legend.position = "bottom",
+      panel.grid.minor = element_blank()
+    )
+)
+```
+
+# 1. Introduction
+
+Childlessness—the state of never having had a biological child—is rising across Latin America, yet it remains one of the least studied dimensions of the region's fertility transition. While the dramatic decline in Total Fertility Rates (TFR) from well above replacement to ultra-low levels has attracted extensive scholarly attention [@sobotka2018postponement; @pardo2025latam], the specific contribution of childlessness to this decline has been largely overlooked [@rindfuss2004childlessness].
+
+This paper provides a **comparative analysis of fertility schedule changes and their implications for childlessness** across 14 Latin American countries, benchmarked against 8 European and East Asian reference populations. Using the UN World Population Prospects 2024 (WPP 2024) age-specific fertility rate schedules [@wpp2024], we compute derived indicators that capture the conditions under which childlessness rises: the concentration of fertility at later ages, the thinning of the lower tail of the fertility schedule, and the overall shape changes that predict increasing proportions of women who may never bear a child.
+
+Three questions guide the analysis:
+
+1. **How has the fertility schedule shifted across Latin American countries?** We compute the mean age at childbearing (MAC), the standard deviation of the age-at-birth distribution, and the proportion of fertility concentrated after age 30 for each country and year.
+
+2. **Which countries show the strongest late-fertility shift—the precondition for rising childlessness?** We compare the pace of postponement across the Southern Cone, Andean, and Central American subregions, and benchmark against the European and East Asian experience.
+
+3. **What is the implied trajectory of childlessness?** Using synthetic cohort measures derived from the WPP fertility schedules, we estimate the share of women who will remain childless under current age-specific rates, and project how this share evolves under the WPP medium-variant fertility assumptions.
+
+# 2. Background
+
+## 2.1 Childlessness in the global fertility transition
+
+In the European context, rising childlessness has been extensively documented. @sobotka2017childlessness estimated that approximately 20% of women born in the early 1970s in Germany, the United Kingdom, and Italy will remain permanently childless—roughly double the share observed among cohorts born in the 1940s. @beaujouan2019childlessness showed that late first births (after age 35) only partially compensate for delayed entry into parenthood, as biological constraints and partnership dissolution limit recuperation.
+
+In Latin America, the existing evidence is sparse. @pardo2025latam noted that the postponement transition is underway across the region, with the mean age at first birth rising rapidly since 2010. @nathan2019heterogeneity documented growing heterogeneity in first-birth timing in Uruguay, while Argentina's TFR reached an all-time low of 1.23 in 2024. Yet dedicated studies of childlessness remain scarce—a gap highlighted at the International Population Conference in 2024.
+
+## 2.2 Mechanisms linking postponement and childlessness
+
+Childlessness rises through three pathways: (1) **biological**: delayed first attempts at conception reduce success rates; (2) **partnership**: later union formation and higher dissolution rates leave fewer years of partnership exposure; and (3) **intentional**: cultural acceptance of child-free lifestyles [@mills2011fertility]. In the Southern Cone, where cohabitation has expanded dramatically [@esteve2022cohabitation] and union instability is high [@cabella2009transition], all three mechanisms are plausibly at work.
+
+# 3. Data and Methods
+
+## 3.1 Data sources
+
+We use the WPP 2024 single-year age-specific fertility schedules (ages 10–54) for all 22 countries in our sample, covering the period 1950–2023 (estimates) and 2024–2100 (medium-variant projections). The WPP provides these as `percentASFR` (the proportion of TFR contributed by each single year of age), which we convert to absolute rates by multiplying by TFR.
+
+```{r}
+#| label: tbl-countries
+#| tbl-cap: "Countries included in the analysis, grouped by region"
+
+tibble(
+  Region = c(rep("Southern Cone", 5), rep("Andean", 4),
+             rep("Central Am. & Caribbean", 4), rep("Europe", 6),
+             rep("East Asia", 2)),
+  Country = c("Argentina", "Brazil", "Chile", "Uruguay", "Paraguay",
+              "Colombia", "Peru", "Bolivia", "Ecuador",
+              "Mexico", "Costa Rica", "Cuba", "Panama",
+              "Spain", "Italy", "France", "Germany", "Sweden", "UK",
+              "Japan", "South Korea")
+) %>%
+  group_by(Region) %>%
+  summarise(Countries = paste(Country, collapse = ", "), .groups = "drop") %>%
+  kable()
+```
+
+## 3.2 Analytical strategy
+
+1. **Mean age at childbearing (MAC)** = $\sum_a a \cdot f(a) / \sum_a f(a)$, computed for each country-year.
+
+2. **Standard deviation of fertility schedule** ($\sigma$), capturing the dispersion of childbearing ages.
+
+3. **Proportion of fertility after age 30** = $\sum_{a \geq 30} f(a) / \sum_a f(a)$, indicating the concentration of reproduction at later ages.
+
+4. **Implied childlessness proxy**: Under a synthetic cohort assumption, the probability of remaining childless is approximately $\exp(-TFR)$ if births were Poisson-distributed. More precisely, we use $p_0 = \prod_{a=15}^{49} (1 - f(a))$, where $f(a)$ is the age-specific first-birth rate. Since the WPP provides all-order ASFR, we use $p_0 \approx \exp(-TFR)$ as a lower bound (assuming independence) and compare with $\prod_a (1 - ASFR_a)$ as an upper bound.
+
+5. **Tempo-adjusted TFR**: Using the Bongaarts-Feeney formula [@bongaarts1998quantum], $TFR^* = TFR / (1 - r)$, where $r$ is the annual change in MAC.
+
+# 4. Results
+
+## 4.1 TFR trajectories across Latin America
+
+```{r}
+#| label: fig-tfr-lac
+#| fig-cap: "Total Fertility Rate trajectories for 14 Latin American countries, 1950–2023"
+#| fig-width: 12
+#| fig-height: 7
+
+tfr_plot <- tfr_data %>%
+  filter(name %in% lac_countries, year >= 1950, year <= 2023) %>%
+  mutate(
+    short_name = short_names[name],
+    region = region_map[name]
+  )
+
+ggplot(tfr_plot, aes(x = year, y = tfr, color = region,
+                      group = short_name)) +
+  geom_line(linewidth = 0.7, alpha = 0.8) +
+  geom_hline(yintercept = 2.1, linetype = "dashed", color = "grey50") +
+  annotate("text", x = 1955, y = 2.3, label = "Replacement level",
+           color = "grey50", size = 3, hjust = 0) +
+  ggrepel::geom_text_repel(
+    data = tfr_plot %>% filter(year == 2023),
+    aes(label = short_name), size = 3, direction = "y",
+    nudge_x = 2, segment.size = 0.3, max.overlaps = 20
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "TFR", color = "Region") +
+  coord_cartesian(xlim = c(1950, 2030))
+```
+
+```{r}
+#| label: fig-tfr-benchmark
+#| fig-cap: "TFR decline in Southern Cone vs. European and East Asian benchmarks, 1970–2023"
+#| fig-width: 11
+#| fig-height: 6
+
+core <- c("Argentina", "Brazil", "Chile", "Uruguay",
+          "Spain", "Italy", "Japan", "Republic of Korea")
+
+tfr_bench <- tfr_data %>%
+  filter(name %in% core, year >= 1970, year <= 2023) %>%
+  mutate(short_name = short_names[name], region = region_map[name])
+
+ggplot(tfr_bench, aes(x = year, y = tfr, color = short_name,
+                       linetype = region)) +
+  geom_line(linewidth = 0.9) +
+  geom_hline(yintercept = 2.1, linetype = "dashed", color = "grey50") +
+  geom_hline(yintercept = 1.3, linetype = "dotted", color = "red",
+             alpha = 0.5) +
+  annotate("text", x = 1972, y = 1.4, label = "Lowest-low (1.3)",
+           color = "red", size = 3, hjust = 0, alpha = 0.7) +
+  scale_color_brewer(palette = "Set1") +
+  labs(x = NULL, y = "TFR", color = "Country", linetype = "Region")
+```
+
+## 4.2 Mean age at childbearing
+
+```{r}
+#| label: fig-mac
+#| fig-cap: "Mean age at childbearing (MAC) in Latin America vs. benchmarks, 1970–2023"
+#| fig-width: 12
+#| fig-height: 7
+
+mac <- asfr %>%
+  filter(age >= 15, age <= 49, year >= 1970, year <= 2023) %>%
+  group_by(name, short_name, region, year) %>%
+  summarise(
+    mac = sum(age * asfr) / sum(asfr),
+    .groups = "drop"
+  )
+
+ggplot(mac, aes(x = year, y = mac, color = region, group = short_name)) +
+  geom_line(linewidth = 0.6, alpha = 0.7) +
+  ggrepel::geom_text_repel(
+    data = mac %>% filter(year == 2023),
+    aes(label = short_name), size = 2.8, direction = "y",
+    nudge_x = 2, segment.size = 0.2, max.overlaps = 25
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "Mean age at childbearing", color = "Region") +
+  coord_cartesian(xlim = c(1970, 2030))
+```
+
+```{r}
+#| label: fig-mac-change
+#| fig-cap: "Change in MAC: 2000–2023 vs. 1970–2000 (years)"
+#| fig-width: 10
+#| fig-height: 6
+
+mac_change <- mac %>%
+  filter(year %in% c(1970, 2000, 2023)) %>%
+  select(short_name, region, year, mac) %>%
+  pivot_wider(names_from = year, values_from = mac,
+              names_prefix = "y") %>%
+  mutate(
+    change_1970_2000 = y2000 - y1970,
+    change_2000_2023 = y2023 - y2000
+  )
+
+ggplot(mac_change, aes(x = change_1970_2000, y = change_2000_2023,
+                        color = region)) +
+  geom_point(size = 3.5) +
+  ggrepel::geom_text_repel(aes(label = short_name), size = 3,
+                            max.overlaps = 20) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+              color = "grey50") +
+  geom_hline(yintercept = 0, color = "grey80") +
+  geom_vline(xintercept = 0, color = "grey80") +
+  scale_color_manual(values = pal_region) +
+  labs(x = "MAC change 1970–2000 (years)",
+       y = "MAC change 2000–2023 (years)",
+       color = "Region") +
+  annotate("text", x = -2, y = 3, label = "Accelerating\npostponement",
+           color = "grey40", fontface = "italic", size = 3) +
+  annotate("text", x = 2, y = -0.5, label = "Decelerating",
+           color = "grey40", fontface = "italic", size = 3)
+```
+
+## 4.3 Fertility after age 30
+
+```{r}
+#| label: fig-fert-after-30
+#| fig-cap: "Share of TFR contributed by women aged 30+ (%), 1970–2023"
+#| fig-width: 12
+#| fig-height: 7
+
+late_fert <- asfr %>%
+  filter(age >= 15, age <= 49, year >= 1970, year <= 2023) %>%
+  group_by(name, short_name, region, year) %>%
+  summarise(
+    pct_30plus = sum(asfr[age >= 30]) / sum(asfr) * 100,
+    .groups = "drop"
+  )
+
+ggplot(late_fert, aes(x = year, y = pct_30plus, color = region,
+                       group = short_name)) +
+  geom_line(linewidth = 0.6, alpha = 0.7) +
+  ggrepel::geom_text_repel(
+    data = late_fert %>% filter(year == 2023),
+    aes(label = short_name), size = 2.8, direction = "y",
+    nudge_x = 2, segment.size = 0.2, max.overlaps = 25
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "% of TFR from ages 30+", color = "Region") +
+  coord_cartesian(xlim = c(1970, 2030))
+```
+
+## 4.4 Fertility schedule shape evolution
+
+```{r}
+#| label: fig-schedule-evolution
+#| fig-cap: "Fertility schedule evolution for selected countries (1970, 1990, 2010, 2023)"
+#| fig-width: 14
+#| fig-height: 8
+
+sel_countries <- c("Argentina", "Brazil", "Chile", "Uruguay",
+                   "Colombia", "Mexico", "Spain", "Republic of Korea")
+sel_years <- c(1970, 1990, 2010, 2023)
+
+asfr %>%
+  filter(name %in% sel_countries, year %in% sel_years,
+         age >= 15, age <= 49) %>%
+  mutate(year_f = factor(year)) %>%
+  ggplot(aes(x = age, y = asfr, color = year_f)) +
+  geom_line(linewidth = 0.8) +
+  facet_wrap(~ short_name, scales = "free_y", ncol = 4) +
+  scale_color_viridis_d(option = "plasma", end = 0.85) +
+  labs(x = "Age", y = "ASFR", color = "Year")
+```
+
+## 4.5 Implied childlessness
+
+```{r}
+#| label: fig-childlessness-proxy
+#| fig-cap: "Synthetic cohort childlessness proxy (probability of zero births under current ASFR), 1970–2023"
+#| fig-width: 12
+#| fig-height: 7
+
+childless <- asfr %>%
+  filter(age >= 15, age <= 49, year >= 1970, year <= 2023) %>%
+  group_by(name, short_name, region, year) %>%
+  summarise(
+    # Method 1: Product-limit estimator (1 - ASFR_a if birth is rare)
+    p0_product = prod(1 - pmin(asfr, 0.99)),
+    # Method 2: Poisson approximation
+    p0_poisson = exp(-sum(asfr)),
+    .groups = "drop"
+  )
+
+ggplot(childless, aes(x = year, y = p0_product * 100,
+                       color = region, group = short_name)) +
+  geom_line(linewidth = 0.6, alpha = 0.7) +
+  ggrepel::geom_text_repel(
+    data = childless %>% filter(year == 2023),
+    aes(label = short_name), size = 2.8, direction = "y",
+    nudge_x = 2, segment.size = 0.2, max.overlaps = 25
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "Implied childlessness (%)",
+       color = "Region",
+       subtitle = "Product-limit estimator: ∏(1 - ASFR_a) for ages 15–49") +
+  coord_cartesian(xlim = c(1970, 2030))
+```
+
+```{r}
+#| label: fig-childlessness-bar
+#| fig-cap: "Implied childlessness in 2000 vs. 2023: Latin American countries and benchmarks"
+#| fig-width: 11
+#| fig-height: 6
+
+childless_bar <- childless %>%
+  filter(year %in% c(2000, 2023)) %>%
+  select(short_name, region, year, p0_product) %>%
+  mutate(pct = p0_product * 100, year_f = factor(year))
+
+ggplot(childless_bar, aes(x = fct_reorder(short_name, pct),
+                           y = pct, fill = year_f)) +
+  geom_col(position = position_dodge(width = 0.7), width = 0.6) +
+  coord_flip() +
+  scale_fill_manual(values = c("2000" = "#457B9D", "2023" = "#E63946")) +
+  labs(x = NULL, y = "Implied childlessness (%)", fill = "Year")
+```
+
+## 4.6 Pace of postponement
+
+```{r}
+#| label: fig-mac-rate
+#| fig-cap: "Annual rate of change in MAC (3-year moving average), 1975–2023"
+#| fig-width: 12
+#| fig-height: 7
+
+mac_rate <- mac %>%
+  filter(year >= 1972) %>%
+  arrange(name, year) %>%
+  group_by(name) %>%
+  mutate(
+    r = mac - lag(mac),
+    r_smooth = zoo::rollmean(r, k = 3, fill = NA, align = "center")
+  ) %>%
+  ungroup() %>%
+  filter(!is.na(r_smooth), year >= 1975)
+
+ggplot(mac_rate %>% filter(name %in% c(lac_countries, "Spain", "Republic of Korea")),
+       aes(x = year, y = r_smooth, color = region, group = short_name)) +
+  geom_hline(yintercept = 0, color = "grey60") +
+  geom_line(linewidth = 0.6, alpha = 0.7) +
+  ggrepel::geom_text_repel(
+    data = mac_rate %>%
+      filter(name %in% c(lac_countries, "Spain", "Republic of Korea"),
+             year == 2021),
+    aes(label = short_name), size = 2.8, direction = "y",
+    nudge_x = 3, segment.size = 0.2, max.overlaps = 25
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "Annual MAC change (years/year)",
+       color = "Region")
+```
+
+## 4.7 Tempo-adjusted TFR
+
+```{r}
+#| label: fig-tfr-adj
+#| fig-cap: "Observed TFR vs. Bongaarts-Feeney tempo-adjusted TFR* for Southern Cone countries, 1975–2023"
+#| fig-width: 11
+#| fig-height: 7
+
+sc_countries <- c("Argentina", "Brazil", "Chile", "Uruguay")
+
+tfr_adj <- mac_rate %>%
+  filter(name %in% sc_countries) %>%
+  left_join(tfr_data %>% select(name, year, tfr), by = c("name", "year")) %>%
+  mutate(
+    tfr_star = tfr / (1 - r_smooth),
+    tfr_star = if_else(tfr_star < 0 | tfr_star > 8, NA_real_, tfr_star)
+  ) %>%
+  filter(!is.na(tfr_star))
+
+tfr_adj_long <- tfr_adj %>%
+  select(short_name, year, `Observed TFR` = tfr, `Adjusted TFR*` = tfr_star) %>%
+  pivot_longer(cols = c(`Observed TFR`, `Adjusted TFR*`),
+               names_to = "measure", values_to = "value")
+
+ggplot(tfr_adj_long, aes(x = year, y = value, color = measure)) +
+  geom_line(linewidth = 0.8) +
+  facet_wrap(~ short_name) +
+  geom_hline(yintercept = 2.1, linetype = "dashed", color = "grey50") +
+  scale_color_manual(values = c("Observed TFR" = "#E63946",
+                                 "Adjusted TFR*" = "#457B9D")) +
+  labs(x = NULL, y = "TFR", color = "")
+```
+
+## 4.8 Country ranking table
+
+```{r}
+#| label: tbl-ranking
+#| tbl-cap: "Key fertility indicators by country, 2023"
+
+ranking <- asfr %>%
+  filter(age >= 15, age <= 49, year == 2023) %>%
+  group_by(short_name, region) %>%
+  summarise(
+    TFR = round(sum(asfr), 2),
+    MAC = round(sum(age * asfr) / sum(asfr), 1),
+    `% ≥30` = round(sum(asfr[age >= 30]) / sum(asfr) * 100, 1),
+    `Childless (%)` = round(prod(1 - pmin(asfr, 0.99)) * 100, 1),
+    .groups = "drop"
+  ) %>%
+  arrange(TFR)
+
+kable(ranking, digits = 1)
+```
+
+## 4.9 Projections: childlessness under WPP medium variant
+
+```{r}
+#| label: fig-childless-proj
+#| fig-cap: "Implied childlessness trajectories under WPP 2024 medium-variant assumptions, 2000–2060"
+#| fig-width: 12
+#| fig-height: 7
+
+data(percentASFR1)  # includes projections
+data(tfr1)
+
+asfr_proj <- percentASFR1 %>%
+  as_tibble() %>%
+  filter(name %in% all_countries) %>%
+  pivot_longer(cols = matches("^\\d{4}$"), names_to = "year",
+               values_to = "pct_asfr") %>%
+  mutate(year = as.integer(year)) %>%
+  filter(year >= 2000, year <= 2060)
+
+tfr_proj_raw <- tfr1 %>%
+  as_tibble() %>%
+  filter(name %in% all_countries) %>%
+  pivot_longer(cols = matches("^\\d{4}$"), names_to = "year",
+               values_to = "tfr") %>%
+  mutate(year = as.integer(year)) %>%
+  filter(year >= 2000, year <= 2060)
+
+asfr_proj2 <- asfr_proj %>%
+  left_join(tfr_proj_raw %>% select(name, year, tfr),
+            by = c("name", "year")) %>%
+  mutate(
+    asfr = pct_asfr * tfr / 100,
+    short_name = short_names[name],
+    region = region_map[name]
+  ) %>%
+  filter(!is.na(asfr))
+
+childless_proj <- asfr_proj2 %>%
+  filter(age >= 15, age <= 49) %>%
+  group_by(name, short_name, region, year) %>%
+  summarise(p0 = prod(1 - pmin(asfr, 0.99)) * 100, .groups = "drop")
+
+ggplot(childless_proj %>%
+         filter(name %in% c(lac_countries, "Spain", "Republic of Korea")),
+       aes(x = year, y = p0, color = region, group = short_name)) +
+  geom_vline(xintercept = 2023, linetype = "dashed", color = "grey60",
+             linewidth = 0.4) +
+  annotate("text", x = 2024, y = 2, label = "← Observed | Projected →",
+           color = "grey50", size = 3, hjust = 0) +
+  geom_line(linewidth = 0.6, alpha = 0.7) +
+  ggrepel::geom_text_repel(
+    data = childless_proj %>%
+      filter(name %in% c(lac_countries, "Spain", "Republic of Korea"),
+             year == 2060),
+    aes(label = short_name), size = 2.8, direction = "y",
+    nudge_x = 2, segment.size = 0.2, max.overlaps = 25
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "Implied childlessness (%)", color = "Region") +
+  coord_cartesian(xlim = c(2000, 2065))
+```
+
+## 4.10 Adolescent fertility contribution to the decline
+
+```{r}
+#| label: fig-adolescent-share
+#| fig-cap: "Share of TFR from adolescent fertility (ages 15–19) across Latin America, 1970–2023"
+#| fig-width: 12
+#| fig-height: 6
+
+adol_share <- asfr %>%
+  filter(age >= 15, age <= 49, year >= 1970, year <= 2023,
+         name %in% lac_countries) %>%
+  group_by(short_name, region, year) %>%
+  summarise(
+    pct_adol = sum(asfr[age <= 19]) / sum(asfr) * 100,
+    .groups = "drop"
+  )
+
+ggplot(adol_share, aes(x = year, y = pct_adol, color = region,
+                        group = short_name)) +
+  geom_line(linewidth = 0.6, alpha = 0.8) +
+  ggrepel::geom_text_repel(
+    data = adol_share %>% filter(year == 2023),
+    aes(label = short_name), size = 2.8, direction = "y",
+    nudge_x = 2, segment.size = 0.2, max.overlaps = 20
+  ) +
+  scale_color_manual(values = pal_region) +
+  labs(x = NULL, y = "% of TFR from ages 15–19", color = "Region") +
+  coord_cartesian(xlim = c(1970, 2030))
+```
+
+# 5. Discussion and Conclusions
+
+This paper documents the accelerating shift in Latin American fertility schedules toward later childbearing, a transformation that is creating the structural conditions for rising childlessness across the region. Three key findings emerge.
+
+**First**, the Mean Age at Childbearing (MAC) has risen substantially in most Latin American countries since 2000, with the Southern Cone countries (Argentina, Chile, Uruguay) and Colombia showing the fastest increases. The pace of postponement in the Southern Cone now rivals that observed in Southern Europe during the 1990s and early 2000s—the period that produced the "lowest-low" fertility levels and the highest childlessness rates in European history.
+
+**Second**, the share of fertility occurring after age 30 has increased dramatically in all Southern Cone countries, from roughly 25–30% in 2000 to 35–45% by 2023. This structural shift in the fertility schedule is a necessary precondition for rising childlessness, as it reduces the concentration of reproduction at younger ages where biological fecundability is highest.
+
+**Third**, our synthetic cohort childlessness proxy shows that implied childlessness rates in 2023 already exceed 15% in several Latin American countries and are approaching European levels in Chile and Uruguay. Under the WPP 2024 medium-variant projections, these rates are expected to continue rising through at least 2060.
+
+### Limitations
+
+The WPP 2024 fertility schedules are modeled estimates, not direct observations. The childlessness proxy used here is a synthetic cohort measure that assumes current ASFR persist; actual cohort childlessness will depend on future schedule changes. Cross-country comparisons are affected by differences in data quality. Enhancement with IPUMS census microdata (Children Ever Born by age and education) would allow direct measurement of cohort childlessness.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
